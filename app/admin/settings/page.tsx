@@ -4,26 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, KeyRound, Loader2, Plus, Sparkles, X } from 'lucide-react';
-
-const DEFAULT_SYSTEM_PROMPT = `你是一位创意实践助手。请将用户提供的灵感整理成具体、可执行的行动方案。
-
-要求：
-1. 方案具体且可操作
-2. 使用清晰的步骤
-3. 考虑时间与资源限制
-4. 使用中文回答
-5. 保持简洁但完整
-
-格式：
-## 最小可实现方案
-### 第一步：[具体行动]
-[详细说明]
-### 第二步：[具体行动]
-[详细说明]
-### 第三步：[具体行动]
-[详细说明]
-### 预计时间：[时间估算]
-### 所需资源：[工具或材料]`;
+import DEFAULT_SYSTEM_PROMPT from '@/lib/default-system-prompt';
 const DEFAULT_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'deepseek/deepseek-chat-v3.1', 'qwen/qwen3-coder'];
 type Setting = { key: string; value: string };
 
