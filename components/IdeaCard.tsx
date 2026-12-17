@@ -16,9 +16,11 @@ interface Inspiration {
 interface IdeaCardProps {
   inspiration: Inspiration;
   onStatusChange: (id: string, status: string) => void;
+  selected?: boolean;
+  onSelectionChange?: (id: string, selected: boolean) => void;
 }
 
-export default function IdeaCard({ inspiration, onStatusChange }: IdeaCardProps) {
+export default function IdeaCard({ inspiration, onStatusChange, selected = false, onSelectionChange }: IdeaCardProps) {
   const [isEditing, setIsEditing] = useState(false);
 
   const getStatusColor = (status: string) => {
@@ -55,8 +57,9 @@ export default function IdeaCard({ inspiration, onStatusChange }: IdeaCardProps)
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100">
+    <div className={`bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow p-4 sm:p-6 border ${selected ? 'border-blue-400 ring-2 ring-blue-100' : 'border-gray-100'}`}>
       <div className="flex justify-between items-start mb-4">
+        {onSelectionChange && <label className="mr-3 mt-1 flex shrink-0 items-center gap-2"><input type="checkbox" checked={selected} onChange={(e) => onSelectionChange(inspiration.id, e.target.checked)} aria-label={`选择灵感：${inspiration.content.slice(0, 40)}`} className="h-4 w-4 rounded border-gray-300 text-blue-700 focus:ring-blue-600" /></label>}
         <div className="flex-1">
           <h3 className="text-base font-semibold text-gray-900 mb-2">
             {formatContent(inspiration.content)}

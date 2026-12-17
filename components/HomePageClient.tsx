@@ -21,6 +21,8 @@ export default function HomePageClient() {
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [listError, setListError] = useState('');
   const [notice, setNotice] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
   const [inspirationForPlan, setInspirationForPlan] = useState('');
   const [implementationPlan, setImplementationPlan] = useState('');
   const [implementationModel, setImplementationModel] = useState('');
@@ -57,6 +59,26 @@ export default function HomePageClient() {
     } catch { showNotice('更新失败，请重试'); }
   };
 
+  const toggleSelected = (id: string, selected: boolean) => {
+    setSelectedIds((current) => selected ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id));
+  };
+
+  const runBulkAction = async (payload: { action: 'delete' } | { action: 'status'; status: string }) => {
+    if (!selectedIds.length || isBulkUpdating) return;
+    if (payload.action === 'delete' && !window.confirm(`确定永久删除选中的 ${selectedIds.length} 条灵感吗？此操作无法撤销。`)) return;
+    setIsBulkUpdating(true);
+    try {
+      const response = await fetch('/api/inspirations/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, ids: selectedIds }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '批量操作失败');
+      if (payload.action === 'delete') setInspirations((current) => current.filter((item) => !selectedIds.includes(item.id)));
+      else setInspirations((current) => current.map((item) => selectedIds.includes(item.id) ? { ...item, status: payload.status } : item));
+      showNotice(payload.action === 'delete' ? `已删除 ${data.count} 条灵感` : `已更新 ${data.count} 条灵感状态`);
+      setSelectedIds([]);
+    } catch (error) { showNotice(error instanceof Error ? error.message : '批量操作失败，请重试'); }
+    finally { setIsBulkUpdating(false); }
+  };
+
   const handleGetImplementationPlan = async (): Promise<boolean> => {
     if (!inspirationForPlan.trim()) { showNotice('请先输入灵感内容'); return false; }
     if (!isSignedIn) { showNotice('请先登录才能获取实施方案'); return false; }
@@ -86,7 +108,8 @@ export default function HomePageClient() {
       {isSignedIn ? <>
         {inspirations.length > 0 && <div className="mx-auto w-full max-w-4xl"><div className="mb-4 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><span className="sr-only">搜索灵感</span><Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索灵感…" className="w-full rounded-lg border bg-white py-2 pl-9 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" /></label><label className="sr-only" htmlFor="inspiration-sort">排序灵感</label><select id="inspiration-sort" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as SortOrder)} className="rounded-lg border bg-white px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><option value="newest">最新创建</option><option value="updated">最近更新</option><option value="oldest">最早创建</option></select></div><div className="flex flex-wrap gap-2">{tabs.map((tab) => <button key={tab.value} onClick={() => setFilter(tab.value)} aria-pressed={filter === tab.value} className={`min-h-10 rounded-lg px-4 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${filter === tab.value ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>{tab.label} ({tab.count})</button>)}</div></div>}
         <section className="mx-auto w-full max-w-4xl space-y-4">{notice && <p role="status" className="rounded-lg bg-blue-50 p-3 text-blue-800">{notice}</p>}{listError && <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{listError}<button onClick={() => void fetchInspirations()} className="ml-3 inline-flex items-center underline"><RefreshCw className="mr-1 h-4 w-4" />重试</button></div>}
-          {filteredInspirations.length > 0 ? <div className="grid gap-4">{filteredInspirations.map((inspiration) => <IdeaCard key={inspiration.id} inspiration={inspiration} onStatusChange={handleStatusChange} />)}</div> : <div className="py-12 text-center"><div className="mx-auto max-w-md"><div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10"><Lightbulb className="h-8 w-8 text-primary" /></div><h2 className="mb-2 text-xl font-semibold text-gray-900">{inspirations.length === 0 ? '开始记录你的第一个灵感' : '没有找到匹配的灵感'}</h2><p className="text-gray-600">{inspirations.length === 0 ? '写下一个小想法，AI 可以帮你整理成可执行的步骤。' : '试试其他关键词或筛选条件。'}</p></div></div>}</section>
+          {filteredInspirations.length > 0 && <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center"><label className="inline-flex items-center gap-2 px-1 text-sm font-medium text-slate-700"><input type="checkbox" checked={filteredInspirations.length > 0 && filteredInspirations.every((item) => selectedIds.includes(item.id))} onChange={(e) => setSelectedIds(e.target.checked ? Array.from(new Set([...selectedIds, ...filteredInspirations.map((item) => item.id)])) : selectedIds.filter((id) => !filteredInspirations.some((item) => item.id === id)))} className="h-4 w-4 rounded border-gray-300 text-blue-700 focus:ring-blue-600" />全选当前结果</label><span className="text-sm text-slate-500">已选 {selectedIds.length} 条</span><div className="flex flex-wrap gap-2 sm:ml-auto"><select aria-label="批量设置状态" defaultValue="" disabled={!selectedIds.length || isBulkUpdating} onChange={(e) => { if (e.target.value) void runBulkAction({ action: 'status', status: e.target.value }); e.currentTarget.value = ''; }} className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-sm disabled:opacity-50"><option value="" disabled>批量改状态…</option><option value="ORIGINAL">构想中</option><option value="BUILDING">进行中</option><option value="ACHIEVED">已完成</option></select><button onClick={() => void runBulkAction({ action: 'delete' })} disabled={!selectedIds.length || isBulkUpdating} className="min-h-9 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">{isBulkUpdating ? '处理中…' : '批量删除'}</button></div></div>}
+          {filteredInspirations.length > 0 ? <div className="grid gap-4">{filteredInspirations.map((inspiration) => <IdeaCard key={inspiration.id} inspiration={inspiration} onStatusChange={handleStatusChange} selected={selectedIds.includes(inspiration.id)} onSelectionChange={toggleSelected} />)}</div> : <div className="py-12 text-center"><div className="mx-auto max-w-md"><div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10"><Lightbulb className="h-8 w-8 text-primary" /></div><h2 className="mb-2 text-xl font-semibold text-gray-900">{inspirations.length === 0 ? '开始记录你的第一个灵感' : '没有找到匹配的灵感'}</h2><p className="text-gray-600">{inspirations.length === 0 ? '写下一个小想法，AI 可以帮你整理成可执行的步骤。' : '试试其他关键词或筛选条件。'}</p></div></div>}</section>
       </> : <div className="py-16 text-center"><div className="mx-auto max-w-md"><div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-primary/10"><Lightbulb className="h-10 w-10 text-primary" /></div><h2 className="mb-4 text-2xl font-bold text-gray-900">欢迎来到灵感空间</h2><p className="mb-8 text-gray-600">记录一个想法，获取可执行的 AI 方案，再一步步把灵感变成现实。例如：每周花三小时做一个帮助我学习英语的小工具。</p><Link href="/auth/signup" className="inline-flex min-h-12 items-center rounded-lg bg-primary px-6 py-3 font-medium text-white hover:bg-primary/90">免费创建账户</Link></div></div>}
     </div>
   </div>;
