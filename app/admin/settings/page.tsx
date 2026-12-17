@@ -1,339 +1,85 @@
-'use client'
+'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Eye, EyeOff } from 'lucide-react';
 
-const DEFAULT_SYSTEM_PROMPT = `你是一个创意实现助手。请为用户提供的灵感想法提供一个最小可实现的行动方案。
-            要求：
-            1. 方案必须具体、可操作
-            2. 使用清晰的步骤格式
-            3. 考虑时间和资源限制
-            4. 用中文回复
-            5. 保持简洁但完整
-            
-            格式：
-            ## 最小可实现方案
-            
-            ### 第一步：[具体行动]
-            [详细说明]
-            
-            ### 第二步：[具体行动]
-            [详细说明]
-            
-            ### 第三步：[具体行动]
-            [详细说明]
-            
-            ### 预期时间：[时间估算]
-            ### 所需资源：[所需工具/材料]`;
+const DEFAULT_SYSTEM_PROMPT = `你是一位创意实践助手。请将用户提供的灵感整理成具体、可执行的行动方案。
+
+要求：
+1. 方案具体且可操作
+2. 使用清晰的步骤
+3. 考虑时间与资源限制
+4. 使用中文回答
+5. 保持简洁但完整
+
+格式：
+## 最小可实现方案
+### 第一步：[具体行动]
+[详细说明]
+### 第二步：[具体行动]
+[详细说明]
+### 第三步：[具体行动]
+[详细说明]
+### 预计时间：[时间估算]
+### 所需资源：[工具或材料]`;
+
+const SUGGESTED_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'deepseek/deepseek-chat-v3.1', 'qwen/qwen3-coder'];
+type Setting = { key: string; value: string };
 
 export default function AdminSettingsPage() {
   const [apiKey, setApiKey] = useState('');
-  const [currentSystemPrompt, setCurrentSystemPrompt] = useState('');
-  const [systemPromptInput, setSystemPromptInput] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [systemPrompt, setSystemPrompt] = useState('');
+  const [model, setModel] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const [isSavingApiKey, setIsSavingApiKey] = useState(false);
-  const [isSavingSystemPrompt, setIsSavingSystemPrompt] = useState(false);
-  // New state for model selection
-  const [selectedModel, setSelectedModel] = useState('');
-  const [availableModels, setAvailableModels] = useState<string[]>([
-    'x-ai/grok-code-fast-1',
-    'anthropic/claude-sonnet-4',
-    'google/gemini-2.5-flash',
-    'deepseek/deepseek-chat-v3-0324',
-    'deepseek/deepseek-chat-v3.1',
-    'qwen/qwen3-coder',
-    'anthropic/claude-3.7-sonnet',
-    'openai/gpt-5',
-    'google/gemini-2.5-flash-lite',
-    'deepseek/deepseek-r1-0528:free',
-    'openai/gpt-4.1-mini',
-    'mistralai/mistral-nemo',
-    'deepseek/deepseek-chat-v3-0324:free',
-    'openai/gpt-4o-mini',
-    'openai/gpt-oss-120b',
-    'z-ai/glm-4.5',
-    'openai/gpt-4.1',
-  ]);
-  const [isSavingModel, setIsSavingModel] = useState(false); // State for saving model
+  const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState('');
-  const { data: session, status } = useSession();
+  const [messageType, setMessageType] = useState<'success' | 'error'>('success');
+  const { status } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.push('/auth/signin');
-    }
-    
-    if (status === 'authenticated') {
-      setIsLoading(true);
-      fetch('/api/settings')
-        .then(res => res.json())
-        .then(data => {
-          const apiKeySetting = data.find((s: any) => s.key === 'OPENROUTER_API_KEY');
-          const systemPromptSetting = data.find((s: any) => s.key === 'SYSTEM_PROMPT');
-          const modelSetting = data.find((s: any) => s.key === 'OPENROUTER_MODEL'); // Fetch current model setting
+    if (status === 'unauthenticated') { router.push('/auth/signin'); return; }
+    if (status !== 'authenticated') return;
+    let active = true;
+    fetch('/api/settings').then(async (res) => {
+      if (!res.ok) throw new Error('读取设置失败');
+      return res.json();
+    }).then((settings: Setting[]) => {
+      if (!active) return;
+      setApiKey(settings.find((s) => s.key === 'OPENROUTER_API_KEY')?.value || '');
+      setSystemPrompt(settings.find((s) => s.key === 'SYSTEM_PROMPT')?.value || DEFAULT_SYSTEM_PROMPT);
+      setModel(settings.find((s) => s.key === 'OPENROUTER_MODEL')?.value || SUGGESTED_MODELS[0]);
+    }).catch(() => { if (active) { setMessageType('error'); setMessage('读取设置失败，请刷新页面重试。'); } }).finally(() => { if (active) setIsLoading(false); });
+    return () => { active = false; };
+  }, [status, router]);
 
-          if (apiKeySetting) {
-            setApiKey(apiKeySetting.value);
-          }
-          
-          const currentPrompt = systemPromptSetting?.value || DEFAULT_SYSTEM_PROMPT;
-          setCurrentSystemPrompt(currentPrompt);
-          setSystemPromptInput(currentPrompt);
-
-          if (modelSetting) {
-            setSelectedModel(modelSetting.value); // Set selected model
-          } else {
-            // Ensure availableModels is not empty before accessing index 0
-            if (availableModels.length > 0) {
-              setSelectedModel(availableModels[0]); // Set default model if not found
-            }
-          }
-
-          setIsLoading(false);
-        })
-        .catch(() => {
-          setMessage('获取设置失败');
-          setIsLoading(false);
-        });
-    }
-  }, [status, router, availableModels]); // Added availableModels to dependency array
-
-
-  const handleSaveApiKey = async () => {
-    setMessage('');
-    setIsSavingApiKey(true);
+  const saveSetting = async (key: string, value: string, label: string) => {
+    setSaving(key); setMessage('');
     try {
-      const res = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify([{ key: 'OPENROUTER_API_KEY', value: apiKey }]),
-      });
-
-      if (res.ok) {
-        setMessage('API Key 保存成功！');
-      } else {
-        const errorData = await res.json();
-        setMessage(`保存失败: ${errorData.error}`);
-      }
-    } catch (error) {
-      setMessage('保存失败: 网络错误');
-    } finally {
-      setIsSavingApiKey(false);
-    }
+      const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ key, value }]) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || '保存失败');
+      setMessageType('success'); setMessage(`${label}已保存`);
+    } catch (error) { setMessageType('error'); setMessage(error instanceof Error ? error.message : '保存失败，请重试。'); }
+    finally { setSaving(null); }
   };
 
-  const handleSaveSystemPrompt = async () => {
-    setMessage('');
-    setIsSavingSystemPrompt(true);
-    try {
-      const res = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify([{ key: 'SYSTEM_PROMPT', value: systemPromptInput }]),
-      });
+  if (status === 'loading' || isLoading) return <div className="flex h-64 items-center justify-center" role="status" aria-label="正在加载设置"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+  if (status === 'unauthenticated') return null;
 
-      if (res.ok) {
-        setMessage('系统提示保存成功！');
-        setCurrentSystemPrompt(systemPromptInput);
-        setSystemPromptInput(systemPromptInput); // Also update the input state
-      } else {
-        const errorData = await res.json();
-        setMessage(`保存失败: ${errorData.error}`);
-      }
-    } catch (error) {
-      setMessage('保存失败: 网络错误');
-    } finally {
-      setIsSavingSystemPrompt(false);
-    }
-  };
-
-  // Handler for saving the selected model
-  const handleSaveModel = async () => {
-    setMessage('');
-    setIsSavingModel(true);
-    try {
-      const res = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify([{ key: 'OPENROUTER_MODEL', value: selectedModel }]),
-      });
-
-      if (res.ok) {
-        setMessage('模型保存成功！');
-      } else {
-        const errorData = await res.json();
-        setMessage(`保存失败: ${errorData.error}`);
-      }
-    } catch (error) {
-      setMessage('保存失败: 网络错误');
-    } finally {
-      setIsSavingModel(false);
-    }
-  };
-
-  if (status === 'loading' || isLoading) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (status === 'unauthenticated') {
-    return null;
-  }
-
-  return (
-    <div className="max-w-6xl mx-auto space-y-8">
-      {/* Page Header */}
-      <div className="text-center">
-        <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-2">管理员设置</h1>
-        <p className="text-gray-600">管理系统配置和AI模型设置</p>
-      </div>
-
-      {/* API Settings Section */}
-      <div className="bg-white rounded-xl shadow-lg p-6 md:p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-            <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold text-gray-900">API 设置</h2>
-            <p className="text-sm text-gray-600">配置AI服务和模型参数</p>
-          </div>
-        </div>
-
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* API Key Section */}
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="apiKey" className="block text-sm font-medium text-gray-700 mb-2">
-                OpenRouter API Key
-              </label>
-              <input
-                type="password"
-                id="apiKey"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="block w-full px-4 py-3 bg-white border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
-                placeholder="输入您的API Key"
-              />
-            </div>
-            <div className="flex justify-end">
-              <button
-                onClick={handleSaveApiKey}
-                disabled={isSavingApiKey}
-                className="inline-flex items-center px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isSavingApiKey ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                {isSavingApiKey ? '保存中...' : '保存 API Key'}
-              </button>
-            </div>
-          </div>
-
-          {/* Model Selection Section */}
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="modelSelect" className="block text-sm font-medium text-gray-700 mb-2">
-                AI 模型选择
-              </label>
-              <select
-                id="modelSelect"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                className="block w-full px-4 py-3 bg-white border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
-              >
-                {availableModels.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end">
-              <button
-                onClick={handleSaveModel}
-                disabled={isSavingModel}
-                className="inline-flex items-center px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isSavingModel ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                {isSavingModel ? '保存中...' : '保存模型'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Prompt Settings Section */}
-      <div className="bg-white rounded-xl shadow-lg p-6 md:p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-            <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold text-gray-900">Prompt 设置</h2>
-            <p className="text-sm text-gray-600">自定义AI助手的系统提示词</p>
-          </div>
-        </div>
-
-        <div className="space-y-6">
-          {/* Current System Prompt */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">
-              当前系统提示词
-            </label>
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-              <pre className="text-sm text-gray-800 whitespace-pre-wrap font-mono leading-relaxed">
-                {currentSystemPrompt || '尚未设置系统提示词。'}
-              </pre>
-            </div>
-          </div>
-
-          {/* Edit System Prompt */}
-          <div>
-            <label htmlFor="systemPrompt" className="block text-sm font-medium text-gray-700 mb-3">
-              编辑系统提示词
-            </label>
-            <textarea
-              id="systemPrompt"
-              value={systemPromptInput}
-              onChange={(e) => setSystemPromptInput(e.target.value)}
-              className="block w-full px-4 py-3 bg-white border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary font-mono text-sm resize-vertical min-h-[200px]"
-              placeholder="输入新的系统提示词..."
-              rows={12}
-            />
-            <div className="flex justify-end mt-4">
-              <button
-                onClick={handleSaveSystemPrompt}
-                disabled={isSavingSystemPrompt}
-                className="inline-flex items-center px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium"
-              >
-                {isSavingSystemPrompt ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                {isSavingSystemPrompt ? '保存中...' : '保存系统提示词'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Success/Error Messages */}
-      {message && (
-        <div className="max-w-md mx-auto">
-          <div className={`text-center p-4 rounded-lg ${
-            message.includes('成功') ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'
-          }`}>
-            <p className="text-sm font-medium">{message}</p>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  const inputClass = 'block w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+  const buttonClass = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 py-2 text-white hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  return <div className="mx-auto max-w-4xl space-y-8">
+    <header className="text-center"><h1 className="mb-2 text-2xl font-bold text-gray-900 sm:text-3xl">设置</h1><p className="text-gray-600">管理 AI 服务凭据、模型和系统提示词</p></header>
+    <section className="space-y-6 rounded-xl bg-white p-5 shadow-lg sm:p-8" aria-labelledby="api-settings-heading">
+      <div><h2 id="api-settings-heading" className="text-xl font-semibold text-gray-900">API 设置</h2><p className="mt-1 text-sm text-gray-600">填写 OpenRouter API Key，并输入任意可用的模型 ID。</p></div>
+      <div className="space-y-2"><label htmlFor="api-key" className="block text-sm font-medium text-gray-700">OpenRouter API Key</label><div className="flex gap-2"><input id="api-key" type={showApiKey ? 'text' : 'password'} autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-v1-…" className={inputClass} /><button type="button" aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'} onClick={() => setShowApiKey((v) => !v)} className="rounded-lg border px-3 text-gray-600 hover:bg-gray-50">{showApiKey ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button></div><p className="text-xs text-gray-500">密钥仅保存于服务端设置中，不会显示给未登录访客。</p><div className="flex justify-end"><button onClick={() => void saveSetting('OPENROUTER_API_KEY', apiKey.trim(), 'API Key')} disabled={saving !== null || !apiKey.trim()} className={buttonClass}>{saving === 'OPENROUTER_API_KEY' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{saving === 'OPENROUTER_API_KEY' ? '正在保存…' : '保存 API Key'}</button></div></div>
+      <div className="space-y-2"><label htmlFor="model-id" className="block text-sm font-medium text-gray-700">模型 ID</label><input id="model-id" list="model-suggestions" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如 openai/gpt-4.1-mini" className={inputClass} /><datalist id="model-suggestions">{SUGGESTED_MODELS.map((item) => <option value={item} key={item} />)}</datalist><p className="text-xs text-gray-500">可从建议中选择，也可以直接输入 OpenRouter 支持的模型 ID。</p><div className="flex justify-end"><button onClick={() => void saveSetting('OPENROUTER_MODEL', model.trim(), '模型设置')} disabled={saving !== null || !model.trim()} className={buttonClass}>{saving === 'OPENROUTER_MODEL' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{saving === 'OPENROUTER_MODEL' ? '正在保存…' : '保存模型'}</button></div></div>
+    </section>
+    <section className="space-y-5 rounded-xl bg-white p-5 shadow-lg sm:p-8" aria-labelledby="prompt-settings-heading"><div><h2 id="prompt-settings-heading" className="text-xl font-semibold text-gray-900">系统提示词</h2><p className="mt-1 text-sm text-gray-600">编辑 AI 生成实施方案时使用的指令。</p></div><div className="space-y-2"><label htmlFor="system-prompt" className="block text-sm font-medium text-gray-700">系统提示词内容</label><textarea id="system-prompt" value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} rows={14} className={`${inputClass} min-h-64 resize-y font-mono text-sm`} placeholder="输入系统提示词…" /></div><div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between"><button type="button" onClick={() => setSystemPrompt(DEFAULT_SYSTEM_PROMPT)} className="min-h-11 rounded-lg border px-4 py-2 text-gray-700 hover:bg-gray-50">恢复默认提示词</button><button onClick={() => void saveSetting('SYSTEM_PROMPT', systemPrompt, '系统提示词')} disabled={saving !== null || !systemPrompt.trim()} className={buttonClass}>{saving === 'SYSTEM_PROMPT' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{saving === 'SYSTEM_PROMPT' ? '正在保存…' : '保存系统提示词'}</button></div></section>
+    {message && <p role={messageType === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-4 text-center text-sm ${messageType === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{message}</p>}
+  </div>;
 }
