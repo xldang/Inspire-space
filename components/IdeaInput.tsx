@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import axios from 'axios';
 import { Loader2, Sparkles, Check, RefreshCw } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
@@ -10,157 +9,49 @@ interface IdeaInputProps {
   implementationPlan: string;
   implementationModel: string;
   isGeneratingPlan: boolean;
-  handleGetImplementationPlan: () => Promise<void>;
+  handleGetImplementationPlan: () => Promise<boolean>;
   inspirationForPlan: string;
   setInspirationForPlan: (value: string) => void;
 }
 
-export default function IdeaInput({
-  onIdeaAdded,
-  implementationPlan,
-  implementationModel,
-  isGeneratingPlan,
-  handleGetImplementationPlan,
-  inspirationForPlan,
-  setInspirationForPlan,
-}: IdeaInputProps) {
+export default function IdeaInput({ onIdeaAdded, implementationPlan, implementationModel, isGeneratingPlan, handleGetImplementationPlan, inspirationForPlan, setInspirationForPlan }: IdeaInputProps) {
   const [showSuggestion, setShowSuggestion] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSubmit = async () => {
-    if (!inspirationForPlan.trim()) return;
-    await handleGetImplementationPlan();
-    setShowSuggestion(true);
+  const generate = async () => {
+    setFeedback('');
+    const success = await handleGetImplementationPlan();
+    setShowSuggestion(success);
+    if (!success) setFeedback('方案生成失败，请检查网络或稍后重试。');
   };
 
-  const handleAcceptSuggestion = async () => {
-    if (!implementationPlan) return;
-
+  const saveIdea = async () => {
+    if (!implementationPlan.trim() || isSaving) return;
+    setIsSaving(true); setFeedback('');
     try {
-      const response = await fetch('/api/inspirations', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          content: inspirationForPlan,
-          suggestion: implementationPlan,
-        }),
-      });
-
-      if (response.ok) {
-        setInspirationForPlan('');
-        setShowSuggestion(false);
-        onIdeaAdded();
+      const response = await fetch('/api/inspirations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: inspirationForPlan, suggestion: implementationPlan }) });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || '保存失败，请重试。灵感内容仍保留在输入框中。');
       }
-    } catch (error) {
-      console.error('保存灵感失败:', error);
-    }
+      setInspirationForPlan(''); setShowSuggestion(false); onIdeaAdded();
+    } catch (err) { setFeedback(err instanceof Error ? err.message : '网络连接失败，灵感内容仍保留在输入框中。'); }
+    finally { setIsSaving(false); }
   };
 
-  const handleRegenerate = async () => {
-    if (!inspirationForPlan.trim()) return;
-    await handleGetImplementationPlan();
-  };
-
-  const handleCancel = () => {
-    setShowSuggestion(false);
-    setInspirationForPlan('');
-  };
-
-  return (
-    <div className="w-full max-w-4xl mx-auto">
-      {!showSuggestion ? (
-        <div className="bg-white rounded-2xl shadow-lg p-6 space-y-4 animate-fade-in">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">
-              💡 记录你的灵感
-            </h2>
-            <p className="text-gray-600">
-              让AI帮你把灵感变成可实现的行动方案
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            <textarea
-              value={inspirationForPlan}
-              onChange={(e) => setInspirationForPlan(e.target.value)}
-              placeholder="在这里写下你的灵感想法...\n例如：我想学习一门新技能、我想做一个副业项目、我想改善我的生活习惯..."
-              className="w-full min-h-[120px] p-4 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent resize-none text-gray-900 placeholder-gray-500"
-              maxLength={1000}
-            />
-            
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500">
-                {inspirationForPlan.length}/1000 字符
-              </span>
-              
-              <button
-                onClick={handleSubmit}
-                disabled={!inspirationForPlan.trim() || isGeneratingPlan}
-                className="inline-flex items-center px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isGeneratingPlan ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    AI分析中...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4 mr-2" />
-                    获取实现方案
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl shadow-lg p-6 animate-fade-in">
-          <div className="mb-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">你的灵感</h3>
-            <div className="p-4 bg-gray-50 rounded-lg">
-              <p className="text-gray-800">{inspirationForPlan}</p>
-            </div>
-          </div>
-
-          <div className="mb-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-3">
-              AI建议的最小可实现方案 (由 {implementationModel} 生成)
-            </h3>
-            <div className="prose prose-sm max-w-none text-gray-800">
-              <div className="bg-gradient-to-br from-blue-50 to-purple-50 p-4 rounded-lg border border-blue-100">
-                <ReactMarkdown>{implementationPlan}</ReactMarkdown>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex gap-3 justify-center">
-            <button
-              onClick={handleAcceptSuggestion}
-              className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-            >
-              <Check className="w-4 h-4 mr-2" />
-              认可方案
-            </button>
-            
-            <button
-              onClick={handleRegenerate}
-              disabled={isGeneratingPlan}
-              className="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
-            >
-              <RefreshCw className={`w-4 h-4 mr-2 ${isGeneratingPlan ? 'animate-spin' : ''}`} />
-              再次思考
-            </button>
-            
-            <button
-              onClick={handleCancel}
-              className="px-4 py-2 text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <div className="mx-auto w-full max-w-4xl">
+    {!showSuggestion ? <div className="space-y-4 rounded-2xl bg-white p-5 shadow-lg sm:p-6">
+      <div><h2 className="mb-2 text-2xl font-bold text-gray-900">💡 记录你的灵感</h2><p className="text-gray-600">让 AI 帮你把想法拆解成可执行的行动方案。</p></div>
+      <div className="space-y-4"><label htmlFor="idea-input" className="sr-only">记录你的灵感</label><textarea id="idea-input" value={inspirationForPlan} onChange={(e) => setInspirationForPlan(e.target.value)} placeholder={'写下你的灵感想法…\n例如：我想学习一门新技能、做一个副业项目，或改善生活习惯。'} aria-describedby="idea-count" maxLength={1000} className="min-h-[120px] w-full resize-y rounded-xl border border-gray-200 p-4 text-gray-900 placeholder-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><span id="idea-count" className="text-sm text-gray-500">{inspirationForPlan.length}/1000 字符</span><button onClick={generate} disabled={!inspirationForPlan.trim() || isGeneratingPlan} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-6 py-3 text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">{isGeneratingPlan ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />AI 分析中…</> : <><Sparkles className="mr-2 h-4 w-4" />获取实施方案</>}</button></div>
+      </div>
+      {feedback && <p role="alert" className="text-sm text-red-700">{feedback}</p>}
+    </div> : <div className="rounded-2xl bg-white p-5 shadow-lg sm:p-6">
+      <div className="mb-4"><h3 className="mb-2 text-lg font-semibold">你的灵感</h3><p className="whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-4 text-gray-800">{inspirationForPlan}</p></div>
+      <div className="mb-6"><h3 className="mb-3 text-lg font-semibold">AI 生成的实施方案{implementationModel ? `（${implementationModel}）` : ''}</h3><div className="prose prose-sm max-w-none break-words rounded-lg border border-blue-100 bg-gradient-to-br from-blue-50 to-purple-50 p-4"><ReactMarkdown>{implementationPlan}</ReactMarkdown></div></div>
+      {feedback && <p role="alert" className="mb-3 text-sm text-red-700">{feedback}</p>}
+      <div className="flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap"><button onClick={saveIdea} disabled={isSaving} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-green-600 px-4 py-2 text-white hover:bg-green-700 disabled:opacity-50">{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{isSaving ? '正在保存…' : '保存灵感与方案'}</button><button onClick={generate} disabled={isGeneratingPlan} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:opacity-50"><RefreshCw className={`mr-2 h-4 w-4 ${isGeneratingPlan ? 'animate-spin' : ''}`} />{isGeneratingPlan ? '正在重新生成…' : '重新生成'}</button><button onClick={() => { setShowSuggestion(false); setFeedback(''); }} className="min-h-11 rounded-lg bg-gray-100 px-4 py-2 text-gray-700 hover:bg-gray-200">返回编辑</button></div>
+    </div>}
+  </div>;
 }
