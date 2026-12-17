@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, KeyRound, Loader2, Plus, Sparkles, X } from 'lucide-react';
-import DEFAULT_SYSTEM_PROMPT from '@/lib/default-system-prompt';
+import DEFAULT_SYSTEM_PROMPT, { isLegacyDefaultSystemPrompt } from '@/lib/default-system-prompt';
 const DEFAULT_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'deepseek/deepseek-chat-v3.1', 'qwen/qwen3-coder'];
 type Setting = { key: string; value: string };
 
@@ -29,7 +29,12 @@ export default function AdminSettingsPage() {
     fetch('/api/settings').then(async (res) => { if (!res.ok) throw new Error('读取设置失败'); return res.json(); }).then((settings: Setting[]) => {
       if (!active) return;
       setApiKey(settings.find((s) => s.key === 'OPENROUTER_API_KEY')?.value || '');
-      setSystemPrompt(settings.find((s) => s.key === 'SYSTEM_PROMPT')?.value || DEFAULT_SYSTEM_PROMPT);
+      const savedPrompt = settings.find((s) => s.key === 'SYSTEM_PROMPT')?.value || '';
+      const effectivePrompt = !savedPrompt || isLegacyDefaultSystemPrompt(savedPrompt) ? DEFAULT_SYSTEM_PROMPT : savedPrompt;
+      setSystemPrompt(effectivePrompt);
+      if (savedPrompt && isLegacyDefaultSystemPrompt(savedPrompt)) {
+        void fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ key: 'SYSTEM_PROMPT', value: DEFAULT_SYSTEM_PROMPT }]) });
+      }
       const activeModel = settings.find((s) => s.key === 'OPENROUTER_MODEL')?.value || DEFAULT_MODELS[0];
       let configured: string[] = [];
       try { configured = JSON.parse(settings.find((s) => s.key === 'OPENROUTER_MODELS')?.value || '[]'); } catch { configured = []; }

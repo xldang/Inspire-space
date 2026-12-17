@@ -3,28 +3,7 @@ import { getInspirationSuggestion } from '../../lib/openrouter';
 import { prisma } from '../../lib/prisma';
 
 // Define the default system prompt directly in this file
-const DEFAULT_SYSTEM_PROMPT = `你是一个创意实现助手。请为用户提供的灵感想法提供一个最小可实现的行动方案。
-            要求：
-            1. 方案必须具体、可操作
-            2. 使用清晰的步骤格式
-            3. 考虑时间和资源限制
-            4. 用中文回复
-            5. 保持简洁但完整
-            
-            格式：
-            ## 最小可实现方案
-            
-            ### 第一步：[具体行动]
-            [详细说明]
-            
-            ### 第二步：[具体行动]
-            [详细说明]
-            
-            ### 第三步：[具体行动]
-            [详细说明]
-            
-            ### 预期时间：[时间估算]
-            ### 所需资源：[所需工具/材料]`;
+import DEFAULT_SYSTEM_PROMPT, { isLegacyDefaultSystemPrompt } from '../../lib/default-system-prompt';
 
 export default async function handler(
   req: NextApiRequest,
@@ -84,7 +63,7 @@ export default async function handler(
     }
 
     // 如果数据库中没有配置 System Prompt，则使用默认值
-    if (!systemPrompt) {
+    if (!systemPrompt || isLegacyDefaultSystemPrompt(systemPrompt)) {
       systemPrompt = DEFAULT_SYSTEM_PROMPT;
     }
 

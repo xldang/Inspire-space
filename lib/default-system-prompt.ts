@@ -22,3 +22,9 @@ const DEFAULT_SYSTEM_PROMPT = `你是一位务实的创意实践助手。你的�
 给出带有依据的粗略估算，并明确标注不确定之处。`;
 
 export default DEFAULT_SYSTEM_PROMPT;
+
+export function isLegacyDefaultSystemPrompt(value: string) {
+  return value.includes('创意实现助手') &&
+    value.includes('灵感想法提供一个最小可实现的行动方案') &&
+    value.includes('### 第三步');
+}
